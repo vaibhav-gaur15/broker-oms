@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      # Tests run against embedded Postgres 17 and an in-JVM Kafka broker; the end-to-end test drives the
+      # exchange simulator through Kafka.
+      - run: ./mvnw -B verify
+      - name: Report failing tests as annotations
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for f in target/surefire-reports/*.txt; do
+            if grep -qE "FAILURE|ERROR" "$f"; then
+              msg=$( { grep -m3 -E "<<<" "$f"; grep -E "^Caused by|expected|Expect" "$f" | tail -4 | cut -c1-600; } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"}{print}')
+              echo "::error title=$(basename "$f" .txt)::${msg}"
+            fi
+          done
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  load-test:
+    name: Load test (k6) and reconciliation
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the stack
+        run: docker compose up -d --build --wait app
+      - name: Run k6
+        run: |
+          mkdir -p loadtest/results
+          docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/loadtest:/scripts" \
+            -e BASE_URL=http://localhost:8080 -e TARGET_RPS=200 \
+            grafana/k6 run --summary-export=/scripts/results/summary.json /scripts/orders.js
+      - name: Publish k6 results
+        if: always()
+        run: |
+          f=loadtest/results/summary.json
+          [ -f "$f" ] || { echo "::warning title=k6 results::no summary file was written"; exit 0; }
+          {
+            echo "### k6 results (shared GitHub runner; OMS container: 2 CPU / 1 GB)"
+            echo "| metric | value |"
+            echo "|---|---|"
+            jq -r '"| requests | \(.metrics.http_reqs.count) (\(.metrics.http_reqs.rate|floor)/s) |",
+                   "| place p50 / p95 / p99 | \(.metrics["http_req_duration{op:place}"]["med"]*100|round/100) / \(.metrics["http_req_duration{op:place}"]["p(95)"]*100|round/100) / \(.metrics["http_req_duration{op:place}"]["p(99)"] // "n/a") ms |",
+                   "| failed requests | \(.metrics.http_req_failed.value*100*100|round/100) % |"' "$f"
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"::notice title=k6 results::requests=\(.metrics.http_reqs.count) rps=\(.metrics.http_reqs.rate|floor) place_p50=\(.metrics["http_req_duration{op:place}"]["med"]*100|round/100)ms place_p95=\(.metrics["http_req_duration{op:place}"]["p(95)"]*100|round/100)ms all_p95=\(.metrics.http_req_duration["p(95)"]*100|round/100)ms failed=\(.metrics.http_req_failed.value*100*100|round/100)% replay_mismatch=\(.metrics.replay_mismatch.count // 0) checks_passed=\(.metrics.checks.passes) checks_failed=\(.metrics.checks.fails)"' "$f"
+      - name: Wait for the event stream to drain, then reconcile
+        run: |
+          # Every order must have been acknowledged (no PENDING) and the outbox emptied.
+          for i in $(seq 1 60); do
+            r=$(curl -s localhost:8080/internal/invariants)
+            depth=$(echo "$r" | jq '.outbox_depth')
+            pending=$(echo "$r" | jq '.orders_by_status.PENDING // 0')
+            [ "$depth" = "0" ] && [ "$pending" = "0" ] && break
+            sleep 1
+          done
+          echo "$r" | jq .
+          echo "::notice title=reconciliation::ok=$(echo "$r" | jq .ok) violations=$(echo "$r" | jq -c .violations) orders=$(echo "$r" | jq -c '.orders_by_status | to_entries | map("\(.key)=\(.value)") | join(",")') events_applied=$(echo "$r" | jq .events_applied) waited_s=$i"
+          [ "$(echo "$r" | jq .ok)" = "true" ] || { echo "::error title=reconciliation::ledger invariants violated"; exit 1; }
+      - name: OMS metrics after the run
+        if: always()
+        run: |
+          curl -s localhost:8080/actuator/prometheus | grep -E '^(oms_events_duplicate_total|oms_order_ack_latency_seconds\{.*quantile|oms_outbox_published_total)' \
+            | sed 's/^/::notice title=oms metric::/' || true
+          curl -s localhost:8080/actuator/prometheus | grep -E '^oms_orders_placed_total' \
+            | sed -E 's/.*result="([^"]+)",side="([^"]+)",type="([^"]+)".* ([0-9.E]+)$/\2 \3 \1=\4/' | sort | tr '\n' ' ' \
+            | sed 's/^/::notice title=orders placed by side, type, result::/'; echo
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: k6-summary
+          path: loadtest/results/
+          if-no-files-found: ignore
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs app exchange --tail 200
+      - if: always()
+        run: docker compose down -v

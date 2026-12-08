@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: broker-oms
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/oms}
+    username: ${DB_USER:oms}
+    password: ${DB_PASSWORD:oms}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      connection-timeout: 2000
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all            # the outbox deletes a row only after every in-sync replica has the message
+    consumer:
+      auto-offset-reset: earliest   # a new OMS consumer group must not skip fills already sent
+      enable-auto-commit: false
+    listener:
+      ack-mode: record     # commit each event's offset after its transaction, not in batches
+
+server:
+  shutdown: graceful
+
+app:
+  market-protection-bps: ${MARKET_PROTECTION_BPS:300}
+  outbox:
+    poll-interval-ms: 20
+  events:
+    concurrency: 3
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"

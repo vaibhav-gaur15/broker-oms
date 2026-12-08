@@ -1,0 +1,12 @@
+<configuration>
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+	<include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+	<root level="INFO">
+		<appender-ref ref="CONSOLE"/>
+	</root>
+	<!-- The in-JVM Kafka broker and clients are very chatty; their warnings are enough. -->
+	<logger name="org.apache.kafka" level="WARN"/>
+	<logger name="kafka" level="WARN"/>
+	<logger name="state.change.logger" level="WARN"/>
+	<logger name="io.zonky" level="WARN"/>
+</configuration>

@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: exchange-simulator
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+
+exchange:
+  reject-rate: ${EXCHANGE_REJECT_RATE:0.01}
+  duplicate-rate: ${EXCHANGE_DUPLICATE_RATE:0.05}
+  volatility: ${EXCHANGE_VOLATILITY:0.002}
+  tick-interval-ms: ${EXCHANGE_TICK_MS:100}
