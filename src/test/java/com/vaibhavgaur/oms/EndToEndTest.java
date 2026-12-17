@@ -71,10 +71,10 @@ class EndToEndTest extends IntegrationTest {
 
 	@Test
 	void ordersSettleAndTheBooksReconcile() throws Exception {
+		// Command-line args: builder().properties() are only defaults, and exchange.yml would override them.
 		exchange = ExchangeSimulatorApplication.builder()
-			.properties("spring.kafka.bootstrap-servers=" + brokers, "exchange.duplicate-rate=0.2",
-					"exchange.reject-rate=0.05", "exchange.tick-interval-ms=20", "exchange.volatility=0.01")
-			.run();
+			.run("--spring.kafka.bootstrap-servers=" + brokers, "--exchange.duplicate-rate=0.2",
+					"--exchange.reject-rate=0.05", "--exchange.tick-interval-ms=20", "--exchange.volatility=0.01");
 		List<String> symbols = List.of("ALPHA", "BRAVO", "CHARLIE");
 		await().atMost(Duration.ofSeconds(30))
 			.until(() -> symbols.stream().allMatch(s -> prices.lastPrice(s).isPresent()));
@@ -114,8 +114,12 @@ class EndToEndTest extends IntegrationTest {
 					cancelQuietly(o); // idempotent once requested
 				}
 			}
-			assertThat(jdbc.sql("select count(*) from orders where status not in ('FILLED','CANCELLED','REJECTED')")
-				.query(Long.class).single()).isZero();
+			List<String> stuck = jdbc.sql("""
+					select status || ':' || count(*) from orders
+					where status not in ('FILLED','CANCELLED','REJECTED') group by status""")
+				.query(String.class)
+				.list();
+			assertThat(stuck).as("orders not yet settled, by status").isEmpty();
 		});
 
 		Map<String, Object> report = invariants.check();
