@@ -1,5 +1,7 @@
 package com.vaibhavgaur.oms.events;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import com.vaibhavgaur.oms.order.InvalidEventException;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
@@ -44,10 +46,15 @@ public class KafkaConfig {
 	 * human to look at, and the partition moves on.
 	 */
 	@Bean
-	DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> template) {
+	DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> template, MeterRegistry metrics) {
 		var backOff = new ExponentialBackOff(200, 2.0);
 		backOff.setMaxInterval(10_000);
-		var handler = new DefaultErrorHandler(new DeadLetterPublishingRecoverer(template), backOff);
+		var toDlt = new DeadLetterPublishingRecoverer(template);
+		var deadLettered = metrics.counter("oms.events.dead_lettered");
+		var handler = new DefaultErrorHandler((record, ex) -> {
+			deadLettered.increment(); // alert on this: an event a human has to look at
+			toDlt.accept(record, ex);
+		}, backOff);
 		handler.addNotRetryableExceptions(JacksonException.class, InvalidEventException.class);
 		return handler;
 	}

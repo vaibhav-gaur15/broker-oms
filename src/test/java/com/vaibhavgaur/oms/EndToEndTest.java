@@ -119,7 +119,7 @@ class EndToEndTest extends IntegrationTest {
 					where status not in ('FILLED','CANCELLED','REJECTED') group by status""")
 				.query(String.class)
 				.list();
-			assertThat(stuck).as("orders not yet settled, by status").isEmpty();
+			assertThat(stuck).as(() -> "orders not yet settled, by status; " + diagnostics()).isEmpty();
 		});
 
 		Map<String, Object> report = invariants.check();
@@ -171,6 +171,25 @@ class EndToEndTest extends IntegrationTest {
 	}
 
 	/** The exchange may fill the order between our read and the cancel; a 409 then is the right answer. */
+	/** What a stuck run needs to explain itself: where in the pipeline did events stop? */
+	private String diagnostics() {
+		MeterRegistry ex = exchange.getBean(MeterRegistry.class);
+		return "outbox_depth=" + jdbc.sql("select count(*) from outbox").query(Long.class).single()
+				+ " oms_applied=" + counts(metrics, "oms.events.applied", "type")
+				+ " oms_duplicates=" + metrics.counter("oms.events.duplicate").count()
+				+ " oms_dead_lettered=" + metrics.counter("oms.events.dead_lettered").count()
+				+ " exchange_sent=" + counts(ex, "exchange.events.sent", "type")
+				+ " exchange_duplicate_commands=" + ex.counter("exchange.commands.duplicate").count()
+				+ " pending_ids=" + jdbc.sql("select id from orders where status = 'PENDING' limit 3")
+					.query(String.class).list();
+	}
+
+	private static Map<String, Double> counts(MeterRegistry registry, String name, String tag) {
+		Map<String, Double> m = new java.util.TreeMap<>();
+		registry.find(name).counters().forEach(c -> m.put(c.getId().getTag(tag), c.count()));
+		return m;
+	}
+
 	private void cancelQuietly(Order o) {
 		try {
 			service.requestCancel(o.accountId(), o.id());
