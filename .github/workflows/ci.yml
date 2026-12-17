@@ -87,6 +87,14 @@ jobs:
           echo "$r" | jq .
           echo "::notice title=reconciliation::ok=$(echo "$r" | jq .ok) violations=$(echo "$r" | jq -c .violations) orders=$(echo "$r" | jq -c '.orders_by_status | to_entries | map("\(.key)=\(.value)") | join(",")') events_applied=$(echo "$r" | jq .events_applied) waited_s=$i"
           [ "$(echo "$r" | jq .ok)" = "true" ] || { echo "::error title=reconciliation::ledger invariants violated"; exit 1; }
+          [ "$pending" = "0" ] || { echo "::error title=reconciliation::$pending orders never acknowledged by the exchange"; exit 1; }
+      - name: Kafka consumer lag
+        if: always()
+        run: |
+          docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+            --describe --all-groups 2>/dev/null > lag.txt || true
+          awk '$1!="GROUP" && NF>=6 && $6 ~ /^[0-9]+$/ {lag[$1" "$2]+=$6; end[$1" "$2]+=$5} END {for (k in lag) printf "%s: lag=%d end=%d; ", k, lag[k], end[k]}' lag.txt \
+            | sed 's/^/::notice title=consumer lag::/'; echo
       - name: OMS metrics after the run
         if: always()
         run: |
