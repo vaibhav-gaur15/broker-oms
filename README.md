@@ -117,7 +117,24 @@ orders are flowing. Each check counts rows that break it; all must be zero.
 
 <!-- Filled from the CI "Load test (k6) and reconciliation" job. Never estimated. -->
 
-_Results from CI go here._
+Measured in CI ([run 49982709150](https://github.com/vaibhav-gaur15/broker-oms/actions/runs/49982709150),
+commit `e81253e`), on a shared GitHub runner with the OMS container limited to 2 CPUs / 1 GB and Postgres,
+Kafka and the exchange simulator on the same machine. k6, 60 s at a constant 200 iterations/s: market and
+limit buys and sells across 200 accounts, some requests retried with the same Idempotency-Key, reads and
+cancels. The exchange simulator sends 5% of its events twice and rejects 1% of orders.
+
+| | |
+|---|---|
+| requests | 12,657 (207/s), 0% failed |
+| place order (`POST /v1/accounts/{id}/orders`) p50 / p95 | 2.85 ms / 17.32 ms (all requests p95 15.71 ms) |
+| retried Idempotency-Keys | 0 answered with a different order |
+| orders sent to the exchange | 7,225, every one acknowledged (0 left `PENDING`) |
+| exchange events applied | 21,276, plus 1,101 duplicates recognised and skipped |
+| outcome | 6,401 filled, 1,201 rejected, 75 cancelled, 507 still resting on the book |
+| ledger invariants after the run | all 7 hold: cash and shares match the journal, blocks match open orders |
+
+Sells the account could not cover (1,137) were refused by the OMS before reaching the exchange; that is
+the risk check working, not an error.
 
 ## Run it
 

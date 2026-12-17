@@ -4,9 +4,10 @@ Status of this repo, newest first. CI numbers are only ever copied from CI runs,
 
 ## 2026-12-17
 
-**State:** unit and end-to-end tests pass in CI (commit `9dc8e41`). The k6 load test with the new topic
-setup was still running when this was written; the README's Performance section stays empty until it
-passes.
+**State:** CI fully green on commit `e81253e`, load test included
+([run 49982709150](https://github.com/vaibhav-gaur15/broker-oms/actions/runs/49982709150)): all 7,225
+commands reached the exchange and were acknowledged, 0 orders left `PENDING`, ledger invariants hold.
+README Performance section filled from that run.
 
 ### Found and fixed through CI
 
@@ -31,8 +32,6 @@ passes.
 
 ### Still to do
 
-- Confirm the load test passes in CI with the topic fix, then fill the README Performance section from
-  that run.
 - Watch the end-to-end test for the flaky `PENDING:8` seen on two earlier CI runs; if it returns, the
   diagnostics line says where events stopped.
-- Add a broker-oms card to the portfolio site once the numbers are in.
+- Added to the portfolio site (2026-12-17).
