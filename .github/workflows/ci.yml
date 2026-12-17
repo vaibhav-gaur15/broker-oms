@@ -35,6 +35,8 @@ jobs:
             if grep -qE "FAILURE|ERROR" "$f"; then
               msg=$( { grep -m3 -E "<<<" "$f"; grep -E "^Caused by|expected|Expect" "$f" | tail -4 | cut -c1-600; } | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"}{print}')
               echo "::error title=$(basename "$f" .txt)::${msg}"
+              diag=$(grep -m1 -oE "outbox_depth=.*" "$f" | cut -c1-1500)
+              [ -n "$diag" ] && echo "::error title=diagnostics $(basename "$f" .txt)::${diag}"
             fi
           done
       - if: always()
