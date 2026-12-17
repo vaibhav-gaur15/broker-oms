@@ -3,10 +3,9 @@ package com.vaibhavgaur.oms.events;
 import io.micrometer.core.instrument.MeterRegistry;
 
 import com.vaibhavgaur.oms.order.InvalidEventException;
-import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
@@ -16,27 +15,9 @@ import tools.jackson.core.JacksonException;
 @Configuration
 public class KafkaConfig {
 
-	/** Partitions bound how many consumers can apply events in parallel; keys keep one order's events in order. */
-	static final int PARTITIONS = 6;
-
 	@Bean
-	NewTopic orderCommands() {
-		return TopicBuilder.name(Topics.ORDER_COMMANDS).partitions(PARTITIONS).build();
-	}
-
-	@Bean
-	NewTopic exchangeEvents() {
-		return TopicBuilder.name(Topics.EXCHANGE_EVENTS).partitions(PARTITIONS).build();
-	}
-
-	@Bean
-	NewTopic exchangeEventsDlt() {
-		return TopicBuilder.name(Topics.EXCHANGE_EVENTS + "-dlt").partitions(PARTITIONS).build();
-	}
-
-	@Bean
-	NewTopic marketTicks() {
-		return TopicBuilder.name(Topics.MARKET_TICKS).partitions(1).build();
+	KafkaAdmin.NewTopics topics() {
+		return Topics.declarations();
 	}
 
 	/**

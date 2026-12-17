@@ -1,5 +1,9 @@
 package com.vaibhavgaur.exchange;
 
+import com.vaibhavgaur.oms.events.Topics;
+import org.springframework.context.annotation.Bean;
+import org.springframework.kafka.core.KafkaAdmin;
+
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -21,6 +25,12 @@ public class ExchangeSimulatorApplication {
 			// Its own config file (exchange.yml), and no DataSource: the simulator keeps its state in memory.
 			.properties("spring.config.name=exchange",
 					"spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration");
+	}
+
+	/** The same topic declarations as the OMS, so starting first cannot leave a topic with too few partitions. */
+	@Bean
+	KafkaAdmin.NewTopics topics() {
+		return Topics.declarations();
 	}
 
 	public static void main(String[] args) {
